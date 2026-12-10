@@ -1,0 +1,61 @@
+{
+  "business_name": "Riverwood India 1055",
+  "timezone": "Asia/Kolkata",
+  "working_days": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5
+  ],
+  "work_start": "09:00",
+  "work_end": "18:00",
+  "holidays": [],
+  "sla": {
+    "whatsapp": 30,
+    "email": 60
+  },
+  "escalation_minutes": 120,
+  "poll_seconds": 60,
+  "mailboxes": [
+    {
+      "email": "ai@riverwoodindia.com",
+      "host": "mail.riverwoodindia.com",
+      "port": 993,
+      "password_env": "MAILBOX_AI_PASSWORD",
+      "sent_folder": "Sent",
+      "agent": "AI shared inbox",
+      "since": "2026-12-01"
+    },
+    {
+      "email": "info@riverwoodindia.com",
+      "host": "mail.riverwoodindia.com",
+      "port": 993,
+      "sent_folder": "Sent",
+      "agent": "Info shared inbox",
+      "since": "2026-12-01",
+      "password_env": "MAILBOX_INFO_PASSWORD"
+    },
+    {
+      "email": "priti.pathak@riverwoodindia.com",
+      "host": "mail.riverwoodindia.com",
+      "port": 993,
+      "password_env": "MAILBOX_PRITI_PASSWORD",
+      "sent_folder": "Sent",
+      "agent": "Priti Pathak",
+      "since": "2026-12-01"
+    },
+    {
+      "email": "santosh.sharma@riverwoodindia.com",
+      "host": "mail.riverwoodindia.com",
+      "port": 993,
+      "password_env": "MAILBOX_SANTOSH_PASSWORD",
+      "sent_folder": "Sent",
+      "agent": "Santosh Sharma",
+      "since": "2026-12-01"
+    }
+  ],
+  "agents": [],
+  "aisensy_fields": {}
+}

@@ -1,0 +1,14 @@
+{
+  "business_name": "Riverwood India 1055",
+  "timezone": "Asia/Kolkata",
+  "working_days": [0, 1, 2, 3, 4, 5],
+  "work_start": "09:00",
+  "work_end": "18:00",
+  "holidays": [],
+  "sla": {"whatsapp": 30, "email": 60},
+  "escalation_minutes": 120,
+  "poll_seconds": 60,
+  "mailboxes": [],
+  "agents": [],
+  "aisensy_fields": {}
+}
