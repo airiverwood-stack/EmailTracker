@@ -18,7 +18,6 @@ except FileNotFoundError:
 import app
 
 st.title('Riverwood · Email Tracker')
-st.info('Added changes in the email tracker.')
 
 if not os.getenv('DATABASE_URL'):
     st.error('Add DATABASE_URL to Streamlit Secrets. Use a PostgreSQL connection URL with SSL enabled; cloud data must not rely on local files.')
@@ -58,7 +57,8 @@ def show_conversation(query):
     st.subheader(query['text'].split('\n')[0] or '(No subject)')
     st.text('From: ' + query['customer'])
     st.text('Received by: ' + (', '.join(query['mailboxes']) or '—'))
-    st.caption('Reply time: ' + duration(query['elapsed_seconds']) if query['reply_at'] else 'Pending reply')
+    st.text('Replied: ' + display_time(query['reply_at']))
+    st.text('Actual reply time: ' + duration(query['elapsed_seconds']) if query['reply_at'] else 'Pending reply')
     for event in query['history']:
         with st.container(border=True):
             st.caption(('Received' if event['direction'] == 'inbound' else 'Sent') + ' · ' + display_time(event['timestamp']))
@@ -125,7 +125,17 @@ def tracker():
         st.caption('Select an email row to open the message and its replies.')
         table_key = 'messages_' + hashlib.sha256((channel + status + mailbox + search + '|'.join(q['id'] for q in filtered)).encode()).hexdigest()[:16]
         selected = st.dataframe(rows, hide_index=True, width='stretch',
-                                on_select='rerun', selection_mode='single-row', key=table_key)
+                                on_select='rerun', selection_mode='single-row', key=table_key,
+                                column_order=['From', 'Status', 'Replied', 'Actual reply time', 'Received', 'Received by', 'Subject'],
+                                column_config={
+                                    'From': st.column_config.TextColumn(width=240),
+                                    'Status': st.column_config.TextColumn(width=100),
+                                    'Replied': st.column_config.TextColumn(width=280),
+                                    'Actual reply time': st.column_config.TextColumn(width=360),
+                                    'Received': st.column_config.TextColumn(width=280),
+                                    'Received by': st.column_config.TextColumn(width=280),
+                                    'Subject': st.column_config.TextColumn(width=350),
+                                })
         if selected.selection.rows:
             chosen = selected.selection.rows[0]
             if chosen < len(filtered):

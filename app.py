@@ -264,7 +264,12 @@ def deliver_alerts():
 def analysis_status():
     with connect() as db:
         row = db.execute('SELECT payload FROM analysis_state WHERE id=1').fetchone()
-    return json.loads(row[0]) if row else {'running': False, 'status': 'Not analyzed yet', 'mailboxes': [], 'finished_at': None}
+    result = json.loads(row[0]) if row else {'running': False, 'status': 'Not analyzed yet', 'mailboxes': [], 'finished_at': None}
+    previous = result['mailboxes']
+    result['mailboxes'] = [m for m in previous if m['email'].lower() != 'ai@riverwoodindia.com']
+    if len(previous) != len(result['mailboxes']) and not result['running'] and result['mailboxes']:
+        result['status'] = 'Complete' if all(m.get('success') for m in result['mailboxes']) else 'Complete with errors; some mailboxes could not be updated'
+    return result
 
 
 def save_analysis(value):

@@ -42,6 +42,14 @@ class TrackerTests(unittest.TestCase):
         app.ingest(dict(self.event('removed',0),mailbox='info@riverwoodindia.com'))
         self.assertEqual(app.snapshot()['queries'][0]['mailboxes'],['info@riverwoodindia.com'])
 
+    def test_removed_mailbox_not_shown_in_saved_analysis(self):
+        app.save_analysis({'running':False,'status':'Complete with errors','mailboxes':[
+            {'email':'ai@riverwoodindia.com','success':False},
+            {'email':'info@riverwoodindia.com','success':True}]})
+        result=app.analysis_status()
+        self.assertEqual(len(result['mailboxes']),1)
+        self.assertEqual(result['status'],'Complete')
+
     def test_duplicates_and_new_response_cycle(self):
         self.assertTrue(app.ingest(self.event('a',0)))
         self.assertFalse(app.ingest(self.event('a',0)))

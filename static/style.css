@@ -3,3 +3,5 @@
 #analyze{background:#21533e;color:white}button:disabled{opacity:.65;cursor:wait}#analysis{font-size:13px;color:#62796b;margin:0 0 22px;line-height:1.8}#analysis p{margin:0 0 6px}
 
 .email-open{border:0;background:transparent;padding:0;text-align:left}.email-open:hover{background:transparent;text-decoration:underline}.email-open small{font-size:14px}
+
+td:nth-child(4),td:nth-child(5),td:nth-child(6){white-space:nowrap;min-width:230px}
