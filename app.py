@@ -1,5 +1,6 @@
 """Riverwood response monitor. Python standard library only; no n8n."""
 import csv
+import aisensy
 import hashlib
 import hmac
 import imaplib
@@ -169,7 +170,7 @@ def snapshot(demo=False):
         'breached': sum(q['breached'] for q in queries),
         'average': round(sum(q['minutes'] for q in replied) / len(replied), 1) if replied else None},
         'config': {k: v for k, v in cfg.items() if k not in ('mailboxes', 'aisensy_fields')},
-        'analysis': analysis_status(), 'health': HEALTH, 'demo': demo, 'updated_at': now,
+        'aisensy': aisensy.connection_status(cfg, events), 'analysis': analysis_status(), 'health': HEALTH, 'demo': demo, 'updated_at': now,
         'mailboxes': [m['email'] for m in cfg['mailboxes']]}
 
 
@@ -345,19 +346,7 @@ def validate_settings(value):
 
 
 def mapped_event(payload):
-    mapping = config().get('aisensy_fields', {})
-    if not mapping:
-        raise ValueError('AiSensy mapping not configured. Obtain real incoming/outgoing webhook samples first.')
-    required = {'id', 'conversation', 'customer', 'direction', 'timestamp', 'agent', 'automated'}
-    if not required.issubset(mapping):
-        raise ValueError('Webhook mapping must include identity, direction, timestamp, agent and automation classification')
-    result = {'channel': 'whatsapp'}
-    for field, path in mapping.items():
-        value = payload
-        for segment in path.split('.'):
-            value = value[int(segment)] if isinstance(value, list) else value[segment]
-        result[field] = value
-    return result
+    return aisensy.normalize(payload, aisensy.mapping(config()))
 
 
 class Handler(BaseHTTPRequestHandler):
