@@ -7,7 +7,6 @@ Simple email tracking for Info, Priti and Santosh. Open the dashboard directly, 
 - Each record shows the receiving mailbox.
 - No background mailbox polling. Analyze checks for changes on demand.
 - `ai@riverwoodindia.com` is no longer tracked. Its existing local history is retained but excluded from the dashboard; copies received by another active mailbox remain visible.
-- WhatsApp integration has been removed.
 
 ## Run locally
 
@@ -19,7 +18,7 @@ Open http://127.0.0.1:8080. Local settings are in `config.json`; passwords are r
 
 ## Streamlit + PostgreSQL
 
-See [DEPLOY_STREAMLIT.md](DEPLOY_STREAMLIT.md). Deploy `streamlit_app.py`, add DATABASE_URL, MAILBOXES_JSON and the three mailbox passwords to Streamlit Secrets. `.streamlit/secrets.example.toml` contains the template. Previous ADMIN_TOKEN and AiSensy secrets are unused and can be removed from cloud settings.
+See [DEPLOY_STREAMLIT.md](DEPLOY_STREAMLIT.md). Deploy `streamlit_app.py`, add DATABASE_URL, MAILBOXES_JSON and the three mailbox passwords to Streamlit Secrets. `.streamlit/secrets.example.toml` contains the template.
 
 ## Verification
 
