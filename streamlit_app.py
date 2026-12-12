@@ -17,7 +17,7 @@ except FileNotFoundError:
 
 import app
 
-st.title('Riverwood · Email Tracker')
+st.title('Riverwood Email Tracker')
 
 if not os.getenv('DATABASE_URL'):
     st.error('Add DATABASE_URL to Streamlit Secrets. Use a PostgreSQL connection URL with SSL enabled; cloud data must not rely on local files.')
