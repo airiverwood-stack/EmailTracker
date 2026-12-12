@@ -43,9 +43,9 @@ At https://share.streamlit.io create an app using your GitHub repository:
 - Python version: **3.12**
 - Advanced settings / Secrets: paste `.streamlit/secrets.example.toml`, replacing every placeholder.
 
-Use a new long random ADMIN_TOKEN for the hosted app. Enter the PostgreSQL DATABASE_URL and all four mailbox passwords. MAILBOXES_JSON already defines the four accounts and the 1 December 2026 import start date. Do not add SMTP credentials: this app only reads email. Choose private app access in Streamlit if available for your account, in addition to the app's access token.
+The app has direct access with no token login. Anyone allowed to open the app can view tracked emails and run Analyze. Enter the PostgreSQL DATABASE_URL and the Info, Priti, and Santosh mailbox passwords. MAILBOXES_JSON already defines the three accounts and the 1 December 2026 import start date. Do not add SMTP credentials: this app only reads email. Choose private app access in Streamlit if available for your account, to restrict who can open it.
 
-After deployment, log in and click **Analyze emails**. Confirm each of the four mailboxes shows Updated, inspect receiving-mailbox names and matched reply times, then reboot the app and confirm saved history remains. If IMAP port 993 is blocked by the hosting network or MilesWeb, cloud analysis will show a failure and the network restriction must be resolved; do not disable TLS verification.
+After deployment, log in and click **Analyze emails**. Confirm each of the three mailboxes shows Updated, inspect receiving-mailbox names and matched reply times, then reboot the app and confirm saved history remains. If IMAP port 993 is blocked by the hosting network or MilesWeb, cloud analysis will show a failure and the network restriction must be resolved; do not disable TLS verification.
 
 ## Local Streamlit preview
 
@@ -63,7 +63,7 @@ Alternatively use `.streamlit/secrets.toml` locally (copy the example and replac
 - The page checks analysis progress every two seconds only during an active job.
 - Pending emails show a dash for actual reply time; answered emails show elapsed hours/minutes/seconds.
 - Records are deduplicated. Incoming copies in more than one monitored mailbox list all known receiving mailboxes.
-- The app uses one management token and a single app process. Do not deploy multiple replicas or run local and hosted analysis concurrently against the same database; analysis locks are process-local.
+- The app has no application login and uses a single app process. Do not deploy multiple replicas or run local and hosted analysis concurrently against the same database; analysis locks are process-local.
 - Keep the app active until Analyze completes. If a host restart interrupts it, the next app initialization marks it interrupted and you can retry. Completed imports and checkpoints persist.
 - Forwarded replies without original threading headers cannot reliably be matched. Replies must remain in a monitored Sent folder.
 

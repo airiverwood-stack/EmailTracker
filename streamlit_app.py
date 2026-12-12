@@ -1,5 +1,4 @@
 """Streamlit entry point. Deploy this file, not app.py."""
-import hmac
 import hashlib
 import os
 from datetime import datetime
@@ -9,9 +8,8 @@ import streamlit as st
 st.set_page_config(page_title='Riverwood Email Tracker', page_icon='✉', layout='wide')
 # Streamlit secrets are copied only into process memory, never into repository files.
 try:
-    for name in ('DATABASE_URL', 'ADMIN_TOKEN', 'MAILBOXES_JSON', 'MAILBOX_AI_PASSWORD',
-                 'MAILBOX_INFO_PASSWORD', 'MAILBOX_PRITI_PASSWORD', 'MAILBOX_SANTOSH_PASSWORD',
-                 'AISENSY_API_KEY', 'AISENSY_MAPPING_JSON'):
+    for name in ('DATABASE_URL', 'MAILBOXES_JSON',
+                 'MAILBOX_INFO_PASSWORD', 'MAILBOX_PRITI_PASSWORD', 'MAILBOX_SANTOSH_PASSWORD'):
         if name in st.secrets:
             os.environ[name] = str(st.secrets[name])
 except FileNotFoundError:
@@ -20,25 +18,7 @@ except FileNotFoundError:
 import app
 
 st.title('Riverwood · Email Tracker')
-if not os.getenv('ADMIN_TOKEN'):
-    st.error('Set ADMIN_TOKEN in Streamlit Secrets before using this app.')
-    st.stop()
-
-if not st.session_state.get('authenticated'):
-    with st.form('login'):
-        entered = st.text_input('Access token', type='password')
-        submitted = st.form_submit_button('Open tracker')
-    if submitted:
-        if hmac.compare_digest(entered, os.environ['ADMIN_TOKEN']):
-            st.session_state.authenticated = True
-            st.rerun()
-        else:
-            st.error('Invalid access token.')
-    st.stop()
-
-if st.button('Lock', key='lock'):
-    st.session_state.clear()
-    st.rerun()
+st.info('Added changes in the email tracker.')
 
 if not os.getenv('DATABASE_URL'):
     st.error('Add DATABASE_URL to Streamlit Secrets. Use a PostgreSQL connection URL with SSL enabled; cloud data must not rely on local files.')
@@ -77,7 +57,7 @@ def display_time(value):
 def show_conversation(query):
     st.subheader(query['text'].split('\n')[0] or '(No subject)')
     st.text('From: ' + query['customer'])
-    st.text('Received by: ' + (', '.join(query['mailboxes']) or 'AiSensy'))
+    st.text('Received by: ' + (', '.join(query['mailboxes']) or '—'))
     st.caption('Reply time: ' + duration(query['elapsed_seconds']) if query['reply_at'] else 'Pending reply')
     for event in query['history']:
         with st.container(border=True):
@@ -122,16 +102,8 @@ def tracker():
         else:
             st.caption(result['email'] + ': ' + result['status'])
 
-    channel = st.radio('Channel', ['Email', 'WhatsApp'], horizontal=True)
-    if channel == 'WhatsApp':
-        connection = data['aisensy']
-        st.info(connection['status'])
-        st.caption('API key saved (not yet verified)' if connection['api_key_saved'] else 'Add AISENSY_API_KEY in Secrets.')
-        st.caption('WhatsApp uses captured webhook events. Analyze emails does not fetch WhatsApp history.')
-        st.caption(f"Received events: {connection['incoming_events']} · Human reply events: {connection['human_reply_events']}")
-        if st.button('Refresh WhatsApp records'):
-            st.rerun()
-    queries = [q for q in data['queries'] if q['channel'] == channel.lower()]
+    channel = 'Email'
+    queries = [q for q in data['queries'] if q['channel'] == 'email']
     one, two, three = st.columns(3)
     one.metric('Received', len(queries))
     two.metric('Pending', sum(not q['reply_at'] for q in queries))
@@ -139,13 +111,13 @@ def tracker():
     left, middle, right = st.columns([2, 1, 1])
     search = left.text_input('Search sender or subject').strip().lower()
     status = middle.selectbox('Status', ['All emails', 'Pending', 'Replied'])
-    mailbox = right.selectbox('Received by', ['All mailboxes'] + (data['mailboxes'] if channel == 'Email' else []))
+    mailbox = right.selectbox('Received by', ['All mailboxes'] + data['mailboxes'])
     filtered = [q for q in queries
                 if (status == 'All emails' or bool(q['reply_at']) == (status == 'Replied'))
                 and (mailbox == 'All mailboxes' or mailbox in q['mailboxes'])
                 and search in (q['customer'] + ' ' + q['text'].split('\n')[0]).lower()]
     rows = [{'From': q['customer'], 'Subject': q['text'].split('\n')[0],
-             'Received by': ', '.join(q['mailboxes']) if channel == 'Email' else 'AiSensy', 'Received': display_time(q['timestamp']),
+             'Received by': ', '.join(q['mailboxes']), 'Received': display_time(q['timestamp']),
              'Replied': display_time(q['reply_at']),
              'Actual reply time': duration(q['elapsed_seconds']) if q['reply_at'] else '—',
              'Status': 'Replied' if q['reply_at'] else 'Pending'} for q in filtered]
@@ -160,7 +132,7 @@ def tracker():
                 show_conversation(filtered[chosen])
 
     else:
-        st.info('No messages match these filters.' if queries else 'Click Analyze emails to import email history.' if channel == 'Email' else 'No WhatsApp conversations captured yet. Configure incoming and human-reply webhooks first.')
+        st.info('No emails match these filters.' if queries else 'Click Analyze emails to import email history.')
     st.caption('Emails are checked only when you click Analyze. Reply times use the original timestamps.')
 
 tracker()

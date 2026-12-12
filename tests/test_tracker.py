@@ -36,6 +36,12 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(qs[0]['minutes'],20)
         self.assertEqual(qs[0]['status'],'Replied')
 
+    def test_disabled_ai_mailbox_is_hidden_without_deleting_history(self):
+        app.ingest(dict(self.event('removed',0),mailbox='ai@riverwoodindia.com'))
+        self.assertEqual(app.snapshot()['stats']['total'],0)
+        app.ingest(dict(self.event('removed',0),mailbox='info@riverwoodindia.com'))
+        self.assertEqual(app.snapshot()['queries'][0]['mailboxes'],['info@riverwoodindia.com'])
+
     def test_duplicates_and_new_response_cycle(self):
         self.assertTrue(app.ingest(self.event('a',0)))
         self.assertFalse(app.ingest(self.event('a',0)))
@@ -152,8 +158,5 @@ class TrackerTests(unittest.TestCase):
             self.assertIn('Interrupted',app.analysis_status()['status'])
             app.snapshot()
             sync.assert_not_called()
-
-    def test_webhook_requires_mapping(self):
-        with self.assertRaises(ValueError):app.mapped_event({})
 
 if __name__=='__main__':unittest.main()

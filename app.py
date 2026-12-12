@@ -1,6 +1,5 @@
 """Riverwood response monitor. Python standard library only; no n8n."""
 import csv
-import aisensy
 import hashlib
 import hmac
 import imaplib
@@ -34,15 +33,14 @@ CONFIG = Path(os.getenv('CONFIG_PATH', str(ROOT / 'config.json')))
 DEFAULT = json.loads((ROOT / 'config.example.json').read_text())
 LOCK = threading.RLock()
 ANALYSIS_LOCK = threading.Lock()
-HEALTH = {'email': {}, 'worker': 'On demand', 'whatsapp': 'Awaiting verified AiSensy event mapping'}
-ADMIN = os.getenv('ADMIN_TOKEN') or secrets.token_urlsafe(32)
-WEBHOOK = os.getenv('WEBHOOK_TOKEN', '')
+HEALTH = {'email': {}, 'worker': 'On demand'}
 
 
 def config():
     cfg = json.loads(CONFIG.read_text()) if CONFIG.exists() else json.loads(json.dumps(DEFAULT))
     if os.getenv('MAILBOXES_JSON'):
         cfg['mailboxes'] = json.loads(os.environ['MAILBOXES_JSON'])
+    cfg['mailboxes'] = [m for m in cfg['mailboxes'] if m['email'].lower() != 'ai@riverwoodindia.com']
     return cfg
 
 
@@ -141,7 +139,10 @@ def snapshot(demo=False):
             receiving.setdefault(r['event_id'], []).append(r['mailbox'])
     threads, queries = {}, []
     for e in events:
-        e['mailboxes'] = receiving.get(e['id'], [])
+        original_mailboxes = receiving.get(e['id'], [])
+        if original_mailboxes and all(m == 'ai@riverwoodindia.com' for m in original_mailboxes):
+            continue
+        e['mailboxes'] = [m for m in original_mailboxes if m != 'ai@riverwoodindia.com']
         key = e['channel'] + ':' + e['conversation']
         thread = threads.setdefault(key, {'history': [], 'pending': None})
         thread['history'].append(e)
@@ -170,7 +171,7 @@ def snapshot(demo=False):
         'breached': sum(q['breached'] for q in queries),
         'average': round(sum(q['minutes'] for q in replied) / len(replied), 1) if replied else None},
         'config': {k: v for k, v in cfg.items() if k not in ('mailboxes', 'aisensy_fields')},
-        'aisensy': aisensy.connection_status(cfg, events), 'analysis': analysis_status(), 'health': HEALTH, 'demo': demo, 'updated_at': now,
+        'analysis': analysis_status(), 'health': HEALTH, 'demo': demo, 'updated_at': now,
         'mailboxes': [m['email'] for m in cfg['mailboxes']]}
 
 
@@ -345,10 +346,6 @@ def validate_settings(value):
     return cfg
 
 
-def mapped_event(payload):
-    return aisensy.normalize(payload, aisensy.mapping(config()))
-
-
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
         # Never log tokens, request bodies, query strings or customer information.
@@ -369,9 +366,6 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def authorized(self, token=ADMIN):
-        return bool(token) and hmac.compare_digest(self.headers.get('Authorization', ''), 'Bearer ' + token)
-
     def do_GET(self):
         path = urlparse(self.path).path
         static = {'/': ('index.html', 'text/html; charset=utf-8'), '/app.js': ('app.js', 'text/javascript'), '/style.css': ('style.css', 'text/css')}
@@ -380,8 +374,6 @@ class Handler(BaseHTTPRequestHandler):
             return self.send(200, (ROOT / 'static' / name).read_bytes(), mime)
         if path == '/healthz':
             return self.send(200, {'status': 'ok'})
-        if not self.authorized():
-            return self.send(401, {'error': 'Enter the dashboard access token'})
         if path == '/api/dashboard':
             return self.send(200, snapshot(demo='demo=1' in urlparse(self.path).query))
         if path == '/api/export':
@@ -396,59 +388,27 @@ class Handler(BaseHTTPRequestHandler):
         self.send(404, {'error': 'Not found'})
 
     def do_POST(self):
-        path = urlparse(self.path).path
-        hook = path == '/api/webhooks/aisensy'
-        if not self.authorized(WEBHOOK if hook else ADMIN):
-            return self.send(401, {'error': 'Unauthorized'})
+        if urlparse(self.path).path != '/api/analyze':
+            return self.send(404, {'error': 'Not found'})
+        # Analyze requires a JSON request; cross-origin browser forms cannot trigger it.
+        if self.headers.get('Content-Type', '').split(';')[0] != 'application/json':
+            return self.send(415, {'error': 'JSON required'})
         try:
             size = int(self.headers.get('Content-Length', 0))
-            if not 0 < size <= 1024 * 1024:
-                return self.send(413, {'error': 'Body must be between 1 byte and 1 MB'})
-            value = json.loads(self.rfile.read(size))
-            if not isinstance(value, dict):
-                raise ValueError('Expected a JSON object')
-            if path == '/api/analyze':
-                started = start_analysis()
-                return self.send(202 if started else 200, {'started': started, 'analysis': analysis_status()})
-            if hook:
-                saved = ingest(mapped_event(value))
-                HEALTH['whatsapp'] = 'Receiving mapped webhook events'
-                return self.send(200, {'saved': saved})
-            if path == '/api/events':
-                return self.send(200, {'saved': ingest(value)})
-            if path == '/api/settings':
-                cfg = validate_settings(value)
-                with LOCK:
-                    temp = CONFIG.with_suffix('.tmp')
-                    temp.write_text(json.dumps(cfg, indent=2))
-                    os.chmod(temp, 0o600)
-                    temp.replace(CONFIG)
-                return self.send(200, {'saved': True})
-            if path == '/api/assign':
-                if not all(isinstance(value.get(k), str) and len(value[k]) <= 300 for k in ('conversation', 'agent', 'project')):
-                    raise ValueError('Invalid assignment')
-                with connect() as db:
-                    db.execute('INSERT INTO assignments VALUES (?,?,?) ON CONFLICT (conversation) DO UPDATE SET agent=excluded.agent,project=excluded.project', (value['conversation'], value['agent'], value['project']))
-                return self.send(200, {'saved': True})
-            if path == '/api/demo':
-                seed_demo()
-                return self.send(200, {'saved': True})
-            self.send(404, {'error': 'Not found'})
-        except (ValueError, KeyError, TypeError, IndexError) as exc:
-            self.send(400, {'error': str(exc)})
+            if not 0 < size <= 1024:
+                return self.send(413, {'error': 'Invalid body size'})
+            if not isinstance(json.loads(self.rfile.read(size)), dict):
+                raise ValueError()
+            started = start_analysis()
+            return self.send(202 if started else 200, {'started': started, 'analysis': analysis_status()})
+        except ValueError:
+            self.send(400, {'error': 'Invalid JSON'})
         except Exception:
-            self.send(500, {'error': 'Server error; check local configuration'})
+            self.send(500, {'error': 'Could not start analysis'})
 
 
 if __name__ == '__main__':
     init_db()
     host, port = os.getenv('HOST', '127.0.0.1'), int(os.getenv('PORT', '8080'))
-    if host not in ('127.0.0.1', 'localhost') and not os.getenv('ADMIN_TOKEN'):
-        raise SystemExit('Set ADMIN_TOKEN before exposing the server')
-    if not os.getenv('ADMIN_TOKEN'):
-        token_path = Path(DB).parent / 'local-access-token.txt'
-        token_path.write_text(ADMIN)
-        os.chmod(token_path, 0o600)
-        print('Local access token saved in data/local-access-token.txt', flush=True)
     print(f'Riverwood monitor: http://{host}:{port}', flush=True)
     ThreadingHTTPServer((host, port), Handler).serve_forever()

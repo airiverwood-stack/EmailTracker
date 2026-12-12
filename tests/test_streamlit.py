@@ -23,10 +23,6 @@ class StreamlitTests(unittest.TestCase):
                 app.ingest(dict(base,id='pending',conversation='two',direction='inbound',timestamp='2026-01-05T05:00:00+00:00'))
                 at=AppTest.from_file(str(Path(__file__).resolve().parents[1]/'streamlit_app.py')).run(timeout=20)
                 self.assertFalse(at.exception)
-                self.assertEqual(len(at.dataframe),0)
-                at.text_input[0].set_value('test-only-token')
-                at.button[0].click().run(timeout=20)
-                self.assertFalse(at.exception)
                 table=at.dataframe[0].value
                 self.assertIn('8 minutes 59 seconds',table['Actual reply time'].tolist())
                 self.assertIn('—',table['Actual reply time'].tolist())
@@ -34,6 +30,3 @@ class StreamlitTests(unittest.TestCase):
                 at.selectbox[0].select('Pending').run()
                 self.assertEqual(len(at.dataframe[0].value),1)
                 sync.assert_not_called()
-                at.button(key='lock').click().run()
-                self.assertEqual(len(at.dataframe),0)
-                self.assertFalse(at.exception)
