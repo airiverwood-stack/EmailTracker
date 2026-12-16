@@ -16,6 +16,7 @@ except FileNotFoundError:
     pass
 
 import app
+from email_categories import CATEGORIES
 
 st.title('Riverwood Email Tracker')
 
@@ -56,6 +57,7 @@ def display_time(value):
 def show_conversation(query):
     st.subheader(query['text'].split('\n')[0] or '(No subject)')
     st.text('From: ' + query['customer'])
+    st.text('Category: ' + query['category'])
     st.text('Received by: ' + (', '.join(query['mailboxes']) or '—'))
     st.text('Replied: ' + display_time(query['reply_at']))
     st.text('Actual reply time: ' + duration(query['elapsed_seconds']) if query['reply_at'] else 'Pending reply')
@@ -108,27 +110,30 @@ def tracker():
     one.metric('Received', len(queries))
     two.metric('Pending', sum(not q['reply_at'] for q in queries))
     three.metric('Replied', sum(bool(q['reply_at']) for q in queries))
-    left, middle, right = st.columns([2, 1, 1])
+    left, middle, right, category_column = st.columns([2, 1, 1, 1])
     search = left.text_input('Search sender or subject').strip().lower()
     status = middle.selectbox('Status', ['All emails', 'Pending', 'Replied'])
     mailbox = right.selectbox('Received by', ['All mailboxes'] + data['mailboxes'])
+    category = category_column.selectbox('Category', ['All categories', *CATEGORIES])
     filtered = [q for q in queries
                 if (status == 'All emails' or bool(q['reply_at']) == (status == 'Replied'))
                 and (mailbox == 'All mailboxes' or mailbox in q['mailboxes'])
+                and (category == 'All categories' or q['category'] == category)
                 and search in (q['customer'] + ' ' + q['text'].split('\n')[0]).lower()]
-    rows = [{'From': q['customer'], 'Subject': q['text'].split('\n')[0],
+    rows = [{'From': q['customer'], 'Category': q['category'], 'Subject': q['text'].split('\n')[0],
              'Received by': ', '.join(q['mailboxes']), 'Received': display_time(q['timestamp']),
              'Replied': display_time(q['reply_at']),
              'Actual reply time': duration(q['elapsed_seconds']) if q['reply_at'] else '—',
              'Status': 'Replied' if q['reply_at'] else 'Pending'} for q in filtered]
     if rows:
         st.caption('Select an email row to open the message and its replies.')
-        table_key = 'messages_' + hashlib.sha256((channel + status + mailbox + search + '|'.join(q['id'] for q in filtered)).encode()).hexdigest()[:16]
+        table_key = 'messages_' + hashlib.sha256((channel + status + mailbox + category + search + '|'.join(q['id'] for q in filtered)).encode()).hexdigest()[:16]
         selected = st.dataframe(rows, hide_index=True, width='stretch',
                                 on_select='rerun', selection_mode='single-row', key=table_key,
-                                column_order=['From', 'Status', 'Replied', 'Actual reply time', 'Received', 'Received by', 'Subject'],
+                                column_order=['From', 'Category', 'Status', 'Replied', 'Actual reply time', 'Received', 'Received by', 'Subject'],
                                 column_config={
                                     'From': st.column_config.TextColumn(width=240),
+                                    'Category': st.column_config.TextColumn(width=190),
                                     'Status': st.column_config.TextColumn(width=100),
                                     'Replied': st.column_config.TextColumn(width=280),
                                     'Actual reply time': st.column_config.TextColumn(width=360),

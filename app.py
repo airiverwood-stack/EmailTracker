@@ -10,6 +10,7 @@ import re
 import secrets
 import smtplib
 from database import Connection
+from email_categories import classify_sender
 import ssl
 import threading
 import time
@@ -156,6 +157,7 @@ def snapshot(demo=False):
             thread['pending']['responder'] = e['agent']
             thread['pending'] = None
     for q in queries:
+        q['category'] = classify_sender(q['customer'])
         q['elapsed_seconds'] = max(0, round((instant(q['reply_at'] or now) - instant(q['timestamp'])).total_seconds()))
         q['minutes'] = minutes(q['timestamp'], q['reply_at'] or now, cfg)
         q['limit'] = cfg['sla'][q['channel']]
