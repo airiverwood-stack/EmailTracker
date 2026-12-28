@@ -9,7 +9,7 @@ import app
 
 class TrackerTests(unittest.TestCase):
     def setUp(self):
-        self.env = patch.dict(app.os.environ, {'DATABASE_URL': '', 'MAILBOXES_JSON': ''})
+        self.env = patch.dict(app.os.environ, {'DATABASE_URL': '', 'MAILBOXES_JSON': '', 'SHEET_WEBHOOK_URL': ''})
         self.env.start()
         self.tmp = tempfile.TemporaryDirectory()
         self.old_db, self.old_config = app.DB, app.CONFIG
@@ -117,6 +117,16 @@ class TrackerTests(unittest.TestCase):
         self.assertEqual(q[0]['minutes'],20)
         self.assertEqual(q[0]['status'],'Replied')
 
+    def test_unusual_email_dates(self):
+        def date(*headers):
+            return app.email_date(app.BytesParser(policy=app.policy.default).parsebytes('\r\n'.join(headers+('','x')).encode())).isoformat()
+        received='Received: from a by b; Mon, 5 Jan 2026 15:30:00 +0530'
+        self.assertEqual(date('Date: Mon, 5 Jan 2026 10:00:00 -0000'),'2026-01-05T10:00:00+00:00')
+        self.assertEqual(date('Date: Mon, 5 Jan 2026 10:00:00 +0530',received),'2026-01-05T10:00:00+05:30')
+        for bad in ('Subject: no date','Date: nonsense','Date: Mon, 5 Jan 2099 10:00:00 +0000'):
+            self.assertEqual(date(bad,received),'2026-01-05T15:30:00+05:30')
+        with self.assertRaises(ValueError):date('Date: nonsense')
+
     def test_actual_time_outside_business_hours(self):
         cfg=app.config()
         cfg.update(work_start='09:00',work_end='18:00')
@@ -149,6 +159,44 @@ class TrackerTests(unittest.TestCase):
         self.assertTrue(result['mailboxes'][1]['success'])
         self.assertNotIn('private details',json.dumps(result))
         self.assertIsNotNone(result['finished_at'])
+
+    def run_analysis(self):
+        job={'running':True,'mailboxes':[]}
+        app.ANALYSIS_LOCK.acquire()
+        app.analyze_mailboxes(job,[])
+        return app.analysis_status()
+
+    def test_sheet_receives_all_saved_emails(self):
+        base=dict(channel='email',mailbox='info@riverwoodindia.com')
+        app.ingest(self.event('a',0,text='Help\nHello') | base)
+        app.ingest(self.event('b',5,text='More') | base)
+        app.ingest(self.event('r',20,'outbound',text='Re: Help\nHi') | base)
+        app.ingest(self.event('new',30,text='Again') | base)
+        app.ingest(self.event('hidden',31) | dict(channel='email',mailbox='ai@riverwoodindia.com'))
+        app.ingest(self.event('demo',32) | base, demo=True)
+        response=MagicMock()
+        response.__enter__.return_value.read.return_value=b'{"ok":true}'
+        with patch.dict(app.os.environ,{'SHEET_WEBHOOK_URL':'https://sheet.example.test','SHEET_WEBHOOK_SECRET':'s'}), patch.object(app.sheet.urllib.request,'urlopen',return_value=response) as send, patch.object(app.sheet,'BATCH',3):
+            self.assertEqual(self.run_analysis()['sheet'],'Updated')
+        bodies=[json.loads(c.args[0].data) for c in send.call_args_list]
+        self.assertEqual([len(b['rows']) for b in bodies],[3,1])
+        self.assertEqual(bodies[0]['secret'],'s')
+        rows=[dict(zip(b['columns'],r)) for b in bodies for r in b['rows']]
+        self.assertEqual([r['Status'] for r in rows],['Replied','Follow-up','Sent','Pending'])
+        self.assertEqual((rows[0]['Subject'],rows[0]['Message'],rows[0]['Reply time (minutes)']),('Help','Hello',20))
+
+    def test_sheet_failure_does_not_fail_analysis(self):
+        with patch.dict(app.os.environ,{'SHEET_WEBHOOK_URL':'https://sheet.example.test'}), patch.object(app.sheet,'push',side_effect=OSError('private details')):
+            result=self.run_analysis()
+        self.assertEqual(result['status'],'Complete')
+        self.assertFalse(result['running'])
+        self.assertIn('Failed',result['sheet'])
+        self.assertNotIn('private details',json.dumps(result))
+
+    def test_sheet_is_off_without_url(self):
+        with patch.object(app.sheet,'push') as push:
+            self.assertNotIn('sheet',self.run_analysis())
+            push.assert_not_called()
 
     def test_duplicate_analysis_does_not_start_worker(self):
         app.ANALYSIS_LOCK.acquire()

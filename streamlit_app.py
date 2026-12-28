@@ -9,7 +9,8 @@ st.set_page_config(page_title='Riverwood Email Tracker', page_icon='✉', layout
 # Streamlit secrets are copied only into process memory, never into repository files.
 try:
     for name in ('DATABASE_URL', 'MAILBOXES_JSON',
-                 'MAILBOX_INFO_PASSWORD', 'MAILBOX_PRITI_PASSWORD', 'MAILBOX_SANTOSH_PASSWORD'):
+                 'MAILBOX_INFO_PASSWORD', 'MAILBOX_PRITI_PASSWORD', 'MAILBOX_SANTOSH_PASSWORD',
+                 'SHEET_WEBHOOK_URL', 'SHEET_WEBHOOK_SECRET'):
         if name in st.secrets:
             os.environ[name] = str(st.secrets[name])
 except FileNotFoundError:
@@ -103,6 +104,9 @@ def tracker():
             st.warning(result['email'] + ': ' + result['status'])
         else:
             st.caption(result['email'] + ': ' + result['status'])
+
+    if job.get('sheet'):
+        (st.warning if job['sheet'].startswith('Failed') else st.caption)('Google Sheet: ' + job['sheet'])
 
     channel = 'Email'
     queries = [q for q in data['queries'] if q['channel'] == 'email']

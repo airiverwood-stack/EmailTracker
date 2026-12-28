@@ -9,6 +9,7 @@ import os
 import re
 import secrets
 import smtplib
+import sheet
 from database import Connection
 from email_categories import classify_sender
 import ssl
@@ -177,6 +178,39 @@ def snapshot(demo=False):
         'mailboxes': [m['email'] for m in cfg['mailboxes']]}
 
 
+def sync_sheet():
+    data = snapshot()
+    with connect() as db:
+        events = [dict(r) for r in db.execute('SELECT * FROM events WHERE demo=0 ORDER BY timestamp,id')]
+        receiving = {}
+        for r in db.execute('SELECT event_id,mailbox FROM event_mailboxes ORDER BY mailbox'):
+            receiving.setdefault(r['event_id'], []).append(r['mailbox'])
+    included = []
+    for e in events:
+        saved = receiving.get(e['id'], [])
+        e['mailboxes'] = [m for m in saved if m != 'ai@riverwoodindia.com']
+        if saved and not e['mailboxes']:
+            continue  # Same exclusion as the dashboard.
+        e['category'] = classify_sender(e['customer'])
+        included.append(e)
+    sheet.push(sheet.build_rows(included, data['queries'], data['config']['timezone']))
+
+
+def email_date(msg):
+    """Date header, or the newest Received header when the sender's date is unusable."""
+    received = [str(v).rpartition(';')[2].strip() for v in msg.get_all('Received', [])[:1]]
+    for value in [str(msg.get('Date', ''))] + received:
+        try:
+            date = parsedate_to_datetime(value)
+        except (TypeError, ValueError):
+            continue
+        # A "-0000" zone is parsed without a timezone; RFC 5322 defines it as UTC.
+        date = date if date.tzinfo else date.replace(tzinfo=timezone.utc)
+        if date.year >= 2000 and date <= datetime.now(timezone.utc) + timedelta(minutes=5):
+            return date
+    raise ValueError('No usable email date')
+
+
 def email_body(msg):
     body = msg.get_body(preferencelist=('plain',))
     if not body:
@@ -228,8 +262,8 @@ def sync_mailbox(mailbox):
                     thread = thread or (refs[0] if refs else message_id)
                     db.execute('INSERT INTO mail_refs VALUES (?,?) ON CONFLICT DO NOTHING', (message_id, thread))
                 addresses = getaddresses([str(msg.get('From' if direction == 'inbound' else 'To', ''))])
-                customer = addresses[0][1] if addresses else 'Unknown'
-                date = parsedate_to_datetime(str(msg.get('Date')))
+                customer = (addresses[0][1] if addresses else '') or 'Unknown'
+                date = email_date(msg)
                 automated = str(msg.get('Auto-Submitted', 'no')).lower() != 'no' or bool(msg.get('X-Autoreply'))
                 ingest({'id': message_id + ':' + direction, 'channel': 'email', 'conversation': thread,
                         'customer': customer, 'direction': direction, 'timestamp': date.isoformat(),
@@ -291,6 +325,15 @@ def analyze_mailboxes(job, mailboxes):
             except Exception as exc:
                 result.update(status='Failed: ' + ('mailbox login/access rejected' if isinstance(exc, imaplib.IMAP4.error) else type(exc).__name__), success=False)
             save_analysis(job)
+        if sheet.enabled():
+            job['sheet'] = 'Updating…'
+            save_analysis(job)
+            try:
+                sync_sheet()
+                job['sheet'] = 'Updated'
+            except Exception as exc:
+                # Emails are already saved in the database; the next analysis retries the sheet.
+                job['sheet'] = 'Failed: ' + type(exc).__name__ + '; will retry on next analysis'
         job['status'] = 'Complete' if all(r.get('success') for r in job['mailboxes']) else 'Complete with errors; some mailboxes could not be updated'
     except Exception:
         job['status'] = 'Analysis failed; click Analyze emails to retry'

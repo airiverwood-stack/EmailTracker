@@ -28,7 +28,8 @@ The import reads the local database without changing it. It preserves emails, re
 
 Use a private repository. Upload/commit these files:
 
-- `streamlit_app.py`, `app.py`, `database.py`
+- `streamlit_app.py`, `app.py`, `database.py`, `sheet.py`
+- `email_categories.py`, `email_categories.json`
 - `requirements.txt`, `config.example.json`, `.gitignore`
 - `.streamlit/config.toml`, `.streamlit/secrets.example.toml`
 - Optional: documentation, `scripts/`, `tests/`, `static/`
