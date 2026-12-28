@@ -35,6 +35,7 @@ CONFIG = Path(os.getenv('CONFIG_PATH', str(ROOT / 'config.json')))
 DEFAULT = json.loads((ROOT / 'config.example.json').read_text())
 LOCK = threading.RLock()
 ANALYSIS_LOCK = threading.Lock()
+RECONNECT_WAITS = (5, 15, 30)  # Seconds before each reconnect to a mail server.
 HEALTH = {'email': {}, 'worker': 'On demand'}
 
 
@@ -313,6 +314,25 @@ def save_analysis(value):
         db.execute('INSERT INTO analysis_state VALUES (1,?) ON CONFLICT (id) DO UPDATE SET payload=excluded.payload', (json.dumps(value),))
 
 
+def connection_dropped(exc):
+    # IMAP4.abort is a lost connection; other IMAP4 errors, such as a wrong password, are final.
+    return isinstance(exc, (OSError, imaplib.IMAP4.abort)) and not isinstance(exc, ssl.SSLCertVerificationError)
+
+
+def sync_with_reconnect(mailbox, result, job):
+    for attempt, wait in enumerate(RECONNECT_WAITS, 1):
+        try:
+            return sync_mailbox(mailbox)
+        except Exception as exc:
+            if not connection_dropped(exc):
+                raise
+        result['status'] = f'Connection dropped; reconnecting ({attempt} of {len(RECONNECT_WAITS)})…'
+        save_analysis(job)
+        time.sleep(wait)
+    # Saved cursors make every attempt continue after the last imported email.
+    return sync_mailbox(mailbox)
+
+
 def analyze_mailboxes(job, mailboxes):
     try:
         for index, mailbox in enumerate(mailboxes):
@@ -320,10 +340,14 @@ def analyze_mailboxes(job, mailboxes):
             result['status'] = 'Checking Inbox and Sent…'
             save_analysis(job)
             try:
-                sync_mailbox(mailbox)
+                sync_with_reconnect(mailbox, result, job)
                 result.update(status='Updated', success=True)
             except Exception as exc:
-                result.update(status='Failed: ' + ('mailbox login/access rejected' if isinstance(exc, imaplib.IMAP4.error) else type(exc).__name__), success=False)
+                if connection_dropped(exc):
+                    reason = 'could not stay connected to the mail server (' + type(exc).__name__ + '); click Analyze emails to continue'
+                else:
+                    reason = 'mailbox login/access rejected' if isinstance(exc, imaplib.IMAP4.error) else type(exc).__name__
+                result.update(status='Failed: ' + reason, success=False)
             save_analysis(job)
         if sheet.enabled():
             job['sheet'] = 'Updating…'

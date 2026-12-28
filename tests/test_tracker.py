@@ -160,6 +160,27 @@ class TrackerTests(unittest.TestCase):
         self.assertNotIn('private details',json.dumps(result))
         self.assertIsNotNone(result['finished_at'])
 
+    def analyze_one(self, *outcomes):
+        job={'running':True,'mailboxes':[{'email':'one@example.test','status':'Waiting'}]}
+        app.ANALYSIS_LOCK.acquire()
+        with patch.object(app,'sync_mailbox',side_effect=outcomes) as sync, patch.object(app.time,'sleep') as sleep:
+            app.analyze_mailboxes(job,[{'email':'one@example.test'}])
+        return app.analysis_status()['mailboxes'][0],sync.call_count,[c.args[0] for c in sleep.call_args_list]
+
+    def test_dropped_connection_reconnects(self):
+        result,calls,waits=self.analyze_one(ConnectionResetError(),app.imaplib.IMAP4.abort('private details'),None)
+        self.assertEqual((result['status'],result['success'],calls,waits),('Updated',True,3,[5,15]))
+
+    def test_reconnect_gives_up_after_three_tries(self):
+        result,calls,waits=self.analyze_one(*[ConnectionResetError()]*4)
+        self.assertEqual((result['success'],calls,waits),(False,4,[5,15,30]))
+        self.assertIn('could not stay connected',result['status'])
+
+    def test_permanent_errors_are_not_retried(self):
+        for error in (app.imaplib.IMAP4.error('bad password'),ValueError(),app.ssl.SSLCertVerificationError()):
+            result,calls,waits=self.analyze_one(error)
+            self.assertEqual((result['success'],calls,waits),(False,1,[]))
+
     def run_analysis(self):
         job={'running':True,'mailboxes':[]}
         app.ANALYSIS_LOCK.acquire()
